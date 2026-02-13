@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Development Platform</title>
+    <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body>
+    <div class="app-container">
+        <header class="app-header">
+            <div class="logo">
+                <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M12 2L2 7l10 5 10-5-10-5z"/>
+                    <path d="M2 17l10 5 10-5"/>
+                    <path d="M2 12l10 5 10-5"/>
+                </svg>
+                <span>AI Dev Platform</span>
+            </div>
+            <div class="header-actions">
+                <div class="status-indicator" id="connectionStatus">
+                    <span class="status-dot"></span>
+                    <span class="status-text">Connecting...</span>
+                </div>
+                <button class="btn-icon" id="settingsBtn" title="Settings">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <circle cx="12" cy="12" r="3"/>
+                        <path d="M12 1v6M12 17v6M4.22 4.22l4.24 4.24M15.54 15.54l4.24 4.24M1 12h6M17 12h6M4.22 19.78l4.24-4.24M15.54 8.46l4.24-4.24"/>
+                    </svg>
+                </button>
+            </div>
+        </header>
+        
+        <main class="main-content">
+            <div class="chat-panel" id="chatPanel">
+                <div class="panel-header">
+                    <h2>Chat</h2>
+                    <button class="btn-small" id="newChatBtn">New Chat</button>
+                </div>
+                <div class="chat-messages" id="chatMessages">
+                    <div class="welcome-message">
+                        <div class="welcome-icon">
+                            <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+                                <path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2z"/>
+                                <path d="M12 16v-4M12 8h.01"/>
+                            </svg>
+                        </div>
+                        <h3>Welcome to AI Dev Platform</h3>
+                        <p>I can help you build software projects. Try asking me to:</p>
+                        <div class="suggestions">
+                            <button class="suggestion-btn" onclick="useSuggestion('Create a simple Python Flask web app')">Create a Python Flask app</button>
+                            <button class="suggestion-btn" onclick="useSuggestion('Show me the workspace files')">Show workspace files</button>
+                            <button class="suggestion-btn" onclick="useSuggestion('Create an HTML page with CSS styling')">Create an HTML page</button>
+                        </div>
+                    </div>
+                </div>
+                <div class="chat-input-area">
+                    <div class="input-wrapper">
+                        <textarea id="chatInput" placeholder="Type your message... (Enter to send, Shift+Enter for new line)" rows="1"></textarea>
+                        <button class="send-btn" id="sendBtn" title="Send message">
+                            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                <line x1="22" y1="2" x2="11" y2="13"/>
+                                <polygon points="22 2 15 22 11 13 2 9 22 2"/>
+                            </svg>
+                        </button>
+                    </div>
+                </div>
+            </div>
+            
+            <div class="workspace-panel" id="workspacePanel">
+                <div class="workspace-tabs">
+                    <button class="tab-btn active" data-tab="files" onclick="switchTab('files')">Files</button>
+                    <button class="tab-btn" data-tab="terminal" onclick="switchTab('terminal')">Terminal</button>
+                    <button class="tab-btn" data-tab="tasks" onclick="switchTab('tasks')">Tasks</button>
+                </div>
+                
+                <div class="tab-content active" id="filesTab">
+                    <div class="file-tree" id="fileTree">
+                        <div class="empty-state">
+                            <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+                                <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
+                            </svg>
+                            <p>Workspace is empty</p>
+                            <small>Ask the AI to create files</small>
+                        </div>
+                    </div>
+                </div>
+                
+                <div class="tab-content" id="terminalTab">
+                    <div class="terminal-output" id="terminalOutput">
+                        <div class="terminal-line system">System ready. Waiting for commands...</div>
+                    </div>
+                </div>
+                
+                <div class="tab-content" id="tasksTab">
+                    <div class="tasks-list" id="tasksList">
+                        <div class="empty-state">
+                            <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+                                <path d="M9 11l3 3L22 4"/>
+                                <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>
+                            </svg>
+                            <p>No active tasks</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+    
+    <div class="modal" id="settingsModal" style="display:none;">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h3>Settings</h3>
+                <button class="btn-icon" onclick="toggleSettings()">&#x2715;</button>
+            </div>
+            <div class="modal-body">
+                <div class="form-group">
+                    <label>Session ID</label>
+                    <input type="text" id="sessionIdInput" readonly>
+                </div>
+                <div class="form-group">
+                    <label>AI Status</label>
+                    <span id="aiStatus" class="badge">Checking...</span>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <script src="/static/js/app.js"></script>
+</body>
+</html>
