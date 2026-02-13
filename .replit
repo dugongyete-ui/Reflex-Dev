@@ -1,0 +1,4 @@
+modules = ["python-3.11"]
+[nix]
+packages = ["unzipNLS"]
+channel = "stable-25_05"
