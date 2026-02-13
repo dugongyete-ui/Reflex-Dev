@@ -4,6 +4,8 @@ let ws = null;
 let isProcessing = false;
 let currentStreamEl = null;
 let currentStreamText = '';
+let tasks = [];
+let taskIdCounter = 0;
 
 marked.setOptions({
     breaks: true,
@@ -24,6 +26,7 @@ function init() {
     connectWebSocket();
     checkAIStatus();
     setupEventListeners();
+    loadFiles();
 }
 
 function generateId() {
@@ -49,6 +52,25 @@ function setupEventListeners() {
 
     sendBtn.addEventListener('click', sendMessage);
     document.getElementById('newChatBtn').addEventListener('click', newChat);
+    document.getElementById('refreshFilesBtn').addEventListener('click', loadFiles);
+    document.getElementById('fileModalClose').addEventListener('click', closeFileModal);
+    document.getElementById('fileModal').addEventListener('click', (e) => {
+        if (e.target === e.currentTarget) closeFileModal();
+    });
+
+    document.querySelectorAll('.workspace-tab').forEach(tab => {
+        tab.addEventListener('click', () => switchTab(tab.dataset.tab));
+    });
+}
+
+function switchTab(tabName) {
+    document.querySelectorAll('.workspace-tab').forEach(t => t.classList.remove('active'));
+    document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+
+    document.querySelector(`[data-tab="${tabName}"]`).classList.add('active');
+    document.getElementById('tab' + tabName.charAt(0).toUpperCase() + tabName.slice(1)).classList.add('active');
+
+    if (tabName === 'terminal') scrollTerminal();
 }
 
 function connectWebSocket() {
@@ -58,7 +80,7 @@ function connectWebSocket() {
     try {
         ws = new WebSocket(wsUrl);
 
-        ws.onopen = () => updateConnectionStatus('connected', 'Connected');
+        ws.onopen = () => updateConnectionStatus('connected', 'Online');
 
         ws.onmessage = (event) => {
             const data = JSON.parse(event.data);
@@ -96,10 +118,35 @@ function handleWSMessage(data) {
             renderStreamContent(currentStreamEl, currentStreamText);
             scrollToBottom();
             break;
-        case 'status':
-        case 'action':
+
+        case 'response':
+            removeTypingIndicator();
+            if (!currentStreamEl) {
+                addAIResponse(data.data || data.response || '');
+            }
+            currentStreamEl = null;
+            currentStreamText = '';
+            isProcessing = false;
+            document.getElementById('sendBtn').disabled = !document.getElementById('chatInput').value.trim();
             break;
+
+        case 'status':
+            addTerminalLine(data.data || data.message || '', 'info');
+            break;
+
+        case 'action':
+            addTerminalLine(data.data || data.action || '', 'command');
+            addTask(data.data || data.action || '', 'running', data.action_id);
+            break;
+
         case 'action_result':
+            const isSuccess = data.success !== false;
+            addTerminalLine(data.data || data.result || '', isSuccess ? 'success' : 'error');
+            updateTaskStatus(data.action_id, isSuccess ? 'completed' : 'failed');
+            break;
+
+        case 'workspace_update':
+            loadFiles();
             break;
     }
 }
@@ -131,6 +178,10 @@ async function sendMessage() {
     showTypingIndicator();
     currentStreamEl = null;
     currentStreamText = '';
+
+    if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ message: message }));
+    }
 
     try {
         const response = await fetch(`${API_BASE}/api/chat`, {
@@ -219,12 +270,9 @@ function renderMarkdown(text) {
 function addCopyButtons(container) {
     container.querySelectorAll('pre').forEach((pre) => {
         if (pre.querySelector('.code-header')) return;
-
         const code = pre.querySelector('code');
         if (!code) return;
-
         const lang = (code.className.match(/language-(\w+)/) || ['', ''])[1];
-
         const header = document.createElement('div');
         header.className = 'code-header';
         header.innerHTML = `
@@ -280,11 +328,168 @@ function removeTypingIndicator() {
 function scrollToBottom() {
     const container = document.getElementById('chatMessages');
     requestAnimationFrame(() => {
-        container.scrollTo({
-            top: container.scrollHeight,
-            behavior: 'smooth'
-        });
+        container.scrollTo({ top: container.scrollHeight, behavior: 'smooth' });
     });
+}
+
+function addTerminalLine(text, type) {
+    const terminal = document.getElementById('terminalOutput');
+    const line = document.createElement('div');
+    line.className = `terminal-line terminal-${type || 'system'}`;
+    line.textContent = text;
+    terminal.appendChild(line);
+    scrollTerminal();
+}
+
+function scrollTerminal() {
+    const terminal = document.getElementById('terminalOutput');
+    requestAnimationFrame(() => {
+        terminal.scrollTop = terminal.scrollHeight;
+    });
+}
+
+function addTask(description, status, actionId) {
+    const id = actionId || 'task_' + (++taskIdCounter);
+    const task = {
+        id: id,
+        description: description,
+        status: status || 'pending',
+        time: new Date()
+    };
+    tasks.push(task);
+    renderTasks();
+    return id;
+}
+
+function updateTaskStatus(actionId, status) {
+    if (!actionId) return;
+    const task = tasks.find(t => t.id === actionId);
+    if (task) {
+        task.status = status;
+        renderTasks();
+    }
+}
+
+function renderTasks() {
+    const container = document.getElementById('tasksList');
+    if (tasks.length === 0) {
+        container.innerHTML = '<div class="tasks-empty">No tasks yet. Start a conversation to see AI actions.</div>';
+        return;
+    }
+
+    container.innerHTML = tasks.map(task => {
+        const icons = {
+            pending: '⏳',
+            running: '⚡',
+            completed: '✅',
+            failed: '❌'
+        };
+        const timeStr = task.time.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+
+        return `
+            <div class="task-item">
+                <div class="task-icon ${task.status}">${icons[task.status] || '●'}</div>
+                <div class="task-info">
+                    <div class="task-desc">${escapeHtml(task.description)}</div>
+                    <div class="task-meta">
+                        <span class="task-badge ${task.status}">${task.status}</span>
+                        <span class="task-time">${timeStr}</span>
+                    </div>
+                </div>
+            </div>
+        `;
+    }).reverse().join('');
+}
+
+async function loadFiles() {
+    const btn = document.getElementById('refreshFilesBtn');
+    btn.classList.add('spinning');
+
+    try {
+        const response = await fetch(`${API_BASE}/api/workspace/files`);
+        const data = await response.json();
+
+        const tree = document.getElementById('fileTree');
+        if (!data.files || data.files.length === 0) {
+            tree.innerHTML = '<div class="files-empty">No files in workspace</div>';
+        } else {
+            tree.innerHTML = renderFileTree(data.files);
+        }
+    } catch (e) {
+        document.getElementById('fileTree').innerHTML = '<div class="files-empty">Failed to load files</div>';
+    }
+
+    btn.classList.remove('spinning');
+}
+
+function renderFileTree(files, indent) {
+    indent = indent || 0;
+    return files.map(file => {
+        const isDir = file.type === 'directory';
+        const iconSvg = isDir
+            ? '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>'
+            : '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>';
+
+        const sizeStr = !isDir && file.size != null ? formatFileSize(file.size) : '';
+        const paddingLeft = indent * 16;
+        const clickAttr = isDir ? '' : `onclick="openFile('${escapeAttr(file.path)}')"`;
+
+        let html = `<div class="file-item" style="padding-left:${14 + paddingLeft}px" ${clickAttr}>
+            <div class="file-item-icon ${isDir ? 'folder' : 'file'}">${iconSvg}</div>
+            <span class="file-item-name">${escapeHtml(file.name)}</span>
+            ${sizeStr ? `<span class="file-item-size">${sizeStr}</span>` : ''}
+        </div>`;
+
+        if (isDir && file.children) {
+            html += renderFileTree(file.children, indent + 1);
+        }
+
+        return html;
+    }).join('');
+}
+
+function escapeAttr(str) {
+    return str.replace(/'/g, "\\'").replace(/"/g, '&quot;');
+}
+
+function formatFileSize(bytes) {
+    if (bytes < 1024) return bytes + ' B';
+    if (bytes < 1048576) return (bytes / 1024).toFixed(1) + ' KB';
+    return (bytes / 1048576).toFixed(1) + ' MB';
+}
+
+async function openFile(path) {
+    try {
+        const response = await fetch(`${API_BASE}/api/workspace/file?path=${encodeURIComponent(path)}`);
+        const data = await response.json();
+
+        document.getElementById('fileModalTitle').textContent = path;
+        const codeEl = document.getElementById('fileModalContent');
+        codeEl.textContent = data.content || '';
+        codeEl.className = '';
+
+        const ext = path.split('.').pop();
+        const langMap = {
+            py: 'python', js: 'javascript', ts: 'typescript', html: 'html',
+            css: 'css', json: 'json', md: 'markdown', sh: 'bash',
+            yaml: 'yaml', yml: 'yaml', toml: 'toml', sql: 'sql',
+            jsx: 'javascript', tsx: 'typescript', rs: 'rust', go: 'go',
+            java: 'java', cpp: 'cpp', c: 'c', rb: 'ruby', php: 'php'
+        };
+        const lang = langMap[ext];
+        if (lang) {
+            codeEl.classList.add(`language-${lang}`);
+            hljs.highlightElement(codeEl);
+        }
+
+        document.getElementById('fileModal').classList.add('active');
+    } catch (e) {
+        addTerminalLine('Failed to open file: ' + path, 'error');
+    }
+}
+
+function closeFileModal() {
+    document.getElementById('fileModal').classList.remove('active');
 }
 
 function newChat() {
@@ -307,8 +512,8 @@ function newChat() {
                     <circle cx="16" cy="20" r="2" fill="url(#welcomeGrad2)"/>
                 </svg>
             </div>
-            <h1 class="welcome-title">Apa yang bisa saya bantu?</h1>
-            <p class="welcome-subtitle">Zenith AI siap membantu Anda membangun proyek software.</p>
+            <h1 class="welcome-title">Zenith AI</h1>
+            <p class="welcome-subtitle">Platform AI Full-Stack Development</p>
             <div class="suggestion-grid">
                 <button class="suggestion-card" onclick="useSuggestion('Buatkan aplikasi web Python Flask sederhana')">
                     <div class="suggestion-icon">
@@ -337,6 +542,11 @@ function newChat() {
             </div>
         </div>
     `;
+
+    tasks = [];
+    renderTasks();
+
+    document.getElementById('terminalOutput').innerHTML = '<div class="terminal-line terminal-system">Zenith AI Terminal ready.</div>';
 
     currentStreamEl = null;
     currentStreamText = '';

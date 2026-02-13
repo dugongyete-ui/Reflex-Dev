@@ -15,7 +15,7 @@ async def chat(req: ChatRequest, db: Session = Depends(get_db)):
         result = await agent.process_message(req.message, session_id, db)
         return {"response": result["response"], "session_id": result["session_id"], "actions": result.get("actions", [])}
     except Exception as e:
-        return {"response": f"An error occurred: {str(e)}", "session_id": session_id, "error": str(e)}
+        return {"response": f"Terjadi kesalahan: {str(e)}", "session_id": session_id, "error": str(e)}
 
 @router.get("/workspace/files")
 async def workspace_files(session_id: str = Query("")):
@@ -38,6 +38,7 @@ async def status():
     return {
         "status": "ok",
         "llm_configured": llm_client.is_configured(),
+        "model": "Groq LLaMA 3.3 70B" if llm_client.is_configured() else "Demo Mode",
     }
 
 @router.get("/health")

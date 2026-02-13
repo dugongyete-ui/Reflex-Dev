@@ -1,7 +1,7 @@
 import json
 import logging
 import uuid
-from typing import Optional
+from typing import Optional, Callable
 from sqlalchemy.orm import Session
 
 from app.agent.llm import llm_client
@@ -34,14 +34,33 @@ class AgentCore:
         
         session["messages"].append({"role": "user", "content": message})
         
-        if ws_callback:
-            await ws_callback({"type": "status", "data": "AI is thinking..."})
+        if len(session["messages"]) > 20:
+            session["messages"] = session["messages"][-20:]
         
-        response_text = await llm_client.chat(session["messages"])
+        if ws_callback:
+            await ws_callback({"type": "status", "data": "AI sedang berpikir..."})
+        
+        response_text = ""
+        if ws_callback:
+            async for chunk in llm_client.chat_stream(session["messages"]):
+                response_text += chunk
+                await ws_callback({"type": "stream", "data": chunk})
+            await ws_callback({"type": "stream_end", "data": ""})
+        else:
+            response_text = await llm_client.chat(session["messages"])
         
         action_results = []
         try:
-            parsed = json.loads(response_text)
+            clean_text = response_text.strip()
+            if clean_text.startswith("```json"):
+                clean_text = clean_text[7:]
+            if clean_text.startswith("```"):
+                clean_text = clean_text[3:]
+            if clean_text.endswith("```"):
+                clean_text = clean_text[:-3]
+            clean_text = clean_text.strip()
+            
+            parsed = json.loads(clean_text)
             if isinstance(parsed, dict) and "action" in parsed:
                 action_results = await self._execute_actions([parsed], session_id, db, ws_callback)
             elif isinstance(parsed, list):
@@ -51,19 +70,48 @@ class AgentCore:
         except (json.JSONDecodeError, TypeError):
             pass
         
+        json_blocks = self._extract_json_blocks(response_text)
+        if not action_results and json_blocks:
+            all_actions = []
+            for block in json_blocks:
+                try:
+                    parsed = json.loads(block)
+                    if isinstance(parsed, dict) and "action" in parsed:
+                        all_actions.append(parsed)
+                    elif isinstance(parsed, list):
+                        all_actions.extend([a for a in parsed if isinstance(a, dict) and "action" in a])
+                except (json.JSONDecodeError, TypeError):
+                    pass
+            if all_actions:
+                action_results = await self._execute_actions(all_actions, session_id, db, ws_callback)
+        
+        final_response = response_text
+        
         if action_results:
-            results_text = "\n".join([
-                f"Action: {r['action']} - {'Success' if r['result'].get('success') else 'Failed'}: {json.dumps(r['result'], default=str)[:500]}"
-                for r in action_results
-            ])
+            results_summary = []
+            for r in action_results:
+                status = "Berhasil" if r["result"].get("success") else "Gagal"
+                results_summary.append(f"- {r['action']}: {status}")
             
             session["messages"].append({"role": "assistant", "content": response_text})
-            session["messages"].append({"role": "user", "content": f"Action results:\n{results_text}\n\nPlease summarize what was done."})
+            summary_prompt = f"Berikut hasil eksekusi:\n" + "\n".join(results_summary) + "\n\nBerikan ringkasan singkat tentang apa yang telah dilakukan."
+            session["messages"].append({"role": "user", "content": summary_prompt})
             
-            summary = await llm_client.chat(session["messages"])
+            summary = ""
+            if ws_callback:
+                await ws_callback({"type": "stream_start", "data": ""})
+                async for chunk in llm_client.chat_stream(session["messages"]):
+                    summary += chunk
+                    await ws_callback({"type": "stream", "data": chunk})
+                await ws_callback({"type": "stream_end", "data": ""})
+            else:
+                summary = await llm_client.chat(session["messages"])
+            
             final_response = summary
-        else:
-            final_response = response_text
+            
+            if ws_callback:
+                files_result = await list_files(".")
+                await ws_callback({"type": "workspace_update", "data": {"files": files_result.get("files", [])}})
         
         db_response = ChatMessage(session_id=session_id, role=MessageRole.ASSISTANT, content=final_response)
         db.add(db_response)
@@ -78,6 +126,37 @@ class AgentCore:
             "actions": action_results,
         }
     
+    def _extract_json_blocks(self, text: str) -> list:
+        blocks = []
+        i = 0
+        while i < len(text):
+            if text[i] == '{':
+                depth = 0
+                start = i
+                while i < len(text):
+                    if text[i] == '{':
+                        depth += 1
+                    elif text[i] == '}':
+                        depth -= 1
+                        if depth == 0:
+                            blocks.append(text[start:i+1])
+                            break
+                    i += 1
+            elif text[i] == '[':
+                depth = 0
+                start = i
+                while i < len(text):
+                    if text[i] == '[':
+                        depth += 1
+                    elif text[i] == ']':
+                        depth -= 1
+                        if depth == 0:
+                            blocks.append(text[start:i+1])
+                            break
+                    i += 1
+            i += 1
+        return blocks
+    
     async def _execute_actions(self, actions: list, session_id: str, db: Session, ws_callback=None) -> list:
         results = []
         for action_data in actions:
@@ -85,31 +164,28 @@ class AgentCore:
             
             task = AgentTask(
                 session_id=session_id,
-                description=f"Execute {action}: {json.dumps(action_data, default=str)[:200]}",
+                description=f"{action}: {json.dumps(action_data, default=str, ensure_ascii=False)[:200]}",
                 status=TaskStatus.IN_PROGRESS,
             )
             db.add(task)
             db.commit()
             
             if ws_callback:
-                await ws_callback({"type": "action", "data": f"Executing: {action}"})
+                task_info = {"action": action, "task_id": task.id}
+                if action == "shell":
+                    task_info["detail"] = action_data.get("command", "")
+                elif action in ("write_file", "read_file", "delete_file"):
+                    task_info["detail"] = action_data.get("path", "")
+                elif action == "list_files":
+                    task_info["detail"] = action_data.get("path", ".")
+                await ws_callback({"type": "action", "data": task_info})
             
             try:
-                if action == "shell":
-                    result = await execute_tool("shell", command=action_data.get("command", ""))
-                elif action == "write_file":
-                    result = await execute_tool("write_file", path=action_data.get("path", ""), content=action_data.get("content", ""))
-                elif action == "read_file":
-                    result = await execute_tool("read_file", path=action_data.get("path", ""))
-                elif action == "delete_file":
-                    result = await execute_tool("delete_file", path=action_data.get("path", ""))
-                elif action == "list_files":
-                    result = await execute_tool("list_files", path=action_data.get("path", "."))
-                else:
-                    result = {"success": False, "error": f"Unknown action: {action}"}
+                kwargs = {k: v for k, v in action_data.items() if k != "action"}
+                result = await execute_tool(action, **kwargs)
                 
                 task.status = TaskStatus.COMPLETED if result.get("success") else TaskStatus.FAILED
-                task.result = json.dumps(result, default=str)[:5000]
+                task.result = json.dumps(result, default=str, ensure_ascii=False)[:5000]
             except Exception as e:
                 result = {"success": False, "error": str(e)}
                 task.status = TaskStatus.FAILED
@@ -118,7 +194,15 @@ class AgentCore:
             db.commit()
             
             if ws_callback:
-                await ws_callback({"type": "action_result", "data": {"action": action, "success": result.get("success", False)}})
+                await ws_callback({
+                    "type": "action_result",
+                    "data": {
+                        "action": action,
+                        "task_id": task.id,
+                        "success": result.get("success", False),
+                        "detail": result.get("output", result.get("content", result.get("error", "")))[:500] if isinstance(result, dict) else str(result)[:500]
+                    }
+                })
             
             results.append({"action": action, "result": result})
         
