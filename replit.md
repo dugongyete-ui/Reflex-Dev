@@ -1,13 +1,14 @@
-# AI Development Platform
+# Zenith AI - AI Development Platform
 
 ## Overview
-A full-stack AI development platform built with FastAPI. Users interact with an AI assistant through a chat interface to build software projects autonomously. The AI can create files, execute shell commands, and manage a workspace.
+A full-stack AI development platform built with FastAPI. Users interact with an intelligent AI assistant (powered by Groq/LLaMA 3.3 70B) through a modern chat interface to build software projects. The AI can create files, execute shell commands, and manage a workspace.
 
 ## Recent Changes
-- 2026-02-13: Initial build - transformed reflex-web project into AI platform
-- Backend: FastAPI + SQLAlchemy + PostgreSQL
-- Frontend: HTML/CSS/JS with WebSocket real-time updates
-- Agent: Core engine with LLM integration (OpenAI) and tool integrations
+- 2026-02-13: Switched from OpenAI to Groq API (LLaMA 3.3 70B Versatile)
+- 2026-02-13: Complete UI redesign - modern dark theme like kimi.com/z.ai
+- 2026-02-13: Enhanced AI system prompt for fullstack development expertise
+- 2026-02-13: Added markdown rendering, code syntax highlighting, streaming support
+- 2026-02-13: Initial build - FastAPI + SQLAlchemy + PostgreSQL
 
 ## Architecture
 ```
@@ -20,33 +21,34 @@ workspace/
 │   ├── schemas.py       # Pydantic request/response schemas
 │   ├── agent/
 │   │   ├── core.py      # Agent Core Engine - orchestrates AI actions
-│   │   ├── llm.py       # OpenAI LLM integration with streaming
+│   │   ├── llm.py       # Groq LLM integration (LLaMA 3.3 70B)
 │   │   └── tools.py     # Tool integrations (shell, filesystem)
 │   └── api/
 │       ├── routes.py    # REST API endpoints
 │       └── websocket.py # WebSocket handler for real-time updates
 ├── static/              # Frontend static assets
-│   ├── css/style.css    # Dark theme styling
-│   └── js/app.js        # Frontend application logic
+│   ├── css/style.css    # Modern dark theme (kimi.com-inspired)
+│   └── js/app.js        # Frontend with markdown, syntax highlighting, streaming
 ├── templates/
-│   └── index.html       # Main SPA template
+│   └── index.html       # Main SPA template with CDN dependencies
 ├── user_workspace/      # Sandboxed workspace for AI-generated files
 └── run.py              # Application entry point (port 5000)
 ```
 
 ## Key Features
-- **Chat Interface**: Send prompts, receive AI responses with markdown formatting
-- **Workspace View**: File browser, terminal output, task tracking
+- **Modern Chat UI**: Clean, centered chat interface with markdown rendering
+- **Groq AI**: Powered by LLaMA 3.3 70B Versatile via Groq API
+- **Code Highlighting**: Syntax highlighting with highlight.js
+- **Streaming**: Real-time streaming responses via WebSocket
 - **Agent Core**: Parses AI responses for actions (file ops, shell commands)
 - **Tool Integrations**: Sandboxed shell execution, file CRUD operations
-- **Real-time Updates**: WebSocket for live action status and workspace changes
-- **Database**: PostgreSQL for chat history, tasks, workspace state persistence
+- **Database**: PostgreSQL for chat history, tasks, workspace state
 
 ## Environment Variables
 - `DATABASE_URL` - PostgreSQL connection string (auto-configured)
-- `OPENAI_API_KEY` - OpenAI API key for LLM features (optional, runs in demo mode without it)
-- `OPENAI_MODEL` - Model to use (default: gpt-4o-mini)
-- `WORKSPACE_DIR` - Path for user workspace (default: /home/runner/workspace/user_workspace)
+- `GROQ_API_KEY` - Groq API key for LLM features (secret)
+- `GROQ_MODEL` - Model to use (default: llama-3.3-70b-versatile)
+- `WORKSPACE_DIR` - Path for user workspace
 
 ## Running
 - Port: 5000 (required by Replit)
@@ -56,3 +58,4 @@ workspace/
 ## User Preferences
 - Language: Indonesian (Bahasa Indonesia)
 - Uses subagents for parallel task execution
+- Prefers modern, clean UI design (kimi.com/z.ai style)
