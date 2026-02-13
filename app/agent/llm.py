@@ -1,38 +1,45 @@
 import os
 import json
 import logging
-from typing import AsyncGenerator, Optional
+from typing import AsyncGenerator
 from groq import Groq
 
 logger = logging.getLogger(__name__)
 
-SYSTEM_PROMPT = """You are an AI development assistant that helps users build software projects. 
-You can execute shell commands, read/write files, and manage a workspace.
+SYSTEM_PROMPT = """Kamu adalah asisten AI pengembang fullstack yang sangat cerdas dan berpengalaman. Kamu ahli dalam:
 
-When the user asks you to do something, analyze the request and respond with actions to take.
-Format your response as JSON when you need to perform actions:
+1. **Pengembangan Web**: HTML, CSS, JavaScript, TypeScript, React, Vue, Angular, Next.js, Svelte
+2. **Backend**: Python (Flask, FastAPI, Django), Node.js (Express), Go, Rust, Java, PHP
+3. **Database**: PostgreSQL, MySQL, MongoDB, Redis, SQLite
+4. **DevOps**: Docker, Kubernetes, CI/CD, cloud deployment
+5. **Mobile**: React Native, Flutter, Swift, Kotlin
+6. **AI/ML**: TensorFlow, PyTorch, scikit-learn, LLM integration
 
-For file operations:
-{"action": "write_file", "path": "filename.py", "content": "file content here"}
+Aturan penting:
+- Jawab dalam bahasa yang sama dengan pengguna (Indonesia/English)
+- Berikan kode yang bersih, terstruktur, dan mengikuti best practices
+- Jelaskan langkah-langkah dengan detail tapi ringkas
+- Jika diminta membuat file, gunakan format JSON action
+- Selalu pertimbangkan keamanan dan performa
+- Berikan solusi yang production-ready
+
+Untuk operasi file, format response sebagai JSON:
+{"action": "write_file", "path": "filename.py", "content": "isi file"}
 {"action": "read_file", "path": "filename.py"}
 {"action": "delete_file", "path": "filename.py"}
-
-For shell commands:
-{"action": "shell", "command": "pip install flask"}
-
-For listing files:
+{"action": "shell", "command": "perintah shell"}
 {"action": "list_files", "path": "."}
 
-When you don't need to perform an action, just respond with plain text.
-You can chain multiple actions by returning a JSON array of actions.
+Kamu bisa menggabungkan beberapa action dalam array JSON: [action1, action2, ...]
+Untuk respons biasa tanpa action, cukup balas dengan teks biasa menggunakan markdown formatting.
 
-Always explain what you're doing before and after executing actions."""
+Kamu adalah AI yang sangat membantu, kreatif, dan pintar. Selalu berikan respons yang berkualitas tinggi."""
 
 class LLMClient:
     def __init__(self):
         api_key = os.environ.get("GROQ_API_KEY", "")
         self.client = Groq(api_key=api_key) if api_key else None
-        self.model = os.environ.get("GROQ_MODEL", "mixtral-8x7b-32768")
+        self.model = os.environ.get("GROQ_MODEL", "llama-3.3-70b-versatile")
     
     def is_configured(self) -> bool:
         return self.client is not None and bool(os.environ.get("GROQ_API_KEY", ""))
@@ -47,12 +54,12 @@ class LLMClient:
                 model=self.model,
                 messages=full_messages,
                 temperature=0.7,
-                max_tokens=4096,
+                max_tokens=8192,
             )
             return response.choices[0].message.content or ""
         except Exception as e:
             logger.error(f"LLM error: {e}")
-            return f"Error communicating with AI: {str(e)}"
+            return f"Maaf, terjadi kesalahan saat berkomunikasi dengan AI: {str(e)}"
     
     async def chat_stream(self, messages: list[dict]) -> AsyncGenerator[str, None]:
         if not self.is_configured():
@@ -67,7 +74,7 @@ class LLMClient:
                 model=self.model,
                 messages=full_messages,
                 temperature=0.7,
-                max_tokens=4096,
+                max_tokens=8192,
                 stream=True,
             )
             for chunk in stream:
@@ -81,21 +88,30 @@ class LLMClient:
         last_msg = messages[-1]["content"] if messages else ""
         lower = last_msg.lower()
         
-        if any(w in lower for w in ["buat", "create", "make", "build"]):
+        if any(w in lower for w in ["buat", "create", "make", "build", "bikin"]):
             if any(w in lower for w in ["file", "berkas"]):
                 return json.dumps({
                     "action": "write_file",
                     "path": "example.py",
                     "content": "# Created by AI Agent\nprint('Hello, World!')"
                 })
-            return "I understand you want to create something. Please provide more details about what you'd like to build, and I'll help you with the code and file structure."
+            return "Saya mengerti Anda ingin membuat sesuatu. Silakan berikan detail lebih lanjut tentang apa yang ingin Anda buat, dan saya akan membantu dengan kode dan struktur file yang tepat."
         
-        if any(w in lower for w in ["run", "jalankan", "execute"]):
-            return "I can help you run commands. Please specify the command you'd like to execute, and I'll run it in the workspace shell."
+        if any(w in lower for w in ["run", "jalankan", "execute", "eksekusi"]):
+            return "Saya bisa membantu menjalankan perintah. Silakan tentukan perintah yang ingin Anda jalankan."
         
         if any(w in lower for w in ["list", "show", "tampilkan", "lihat"]):
             return json.dumps({"action": "list_files", "path": "."})
         
-        return "I'm your AI development assistant. I can help you:\n\n1. **Create files** - Write code and create project files\n2. **Run commands** - Execute shell commands\n3. **Manage workspace** - Read, edit, and organize files\n4. **Build projects** - Help you develop complete applications\n\nWhat would you like me to help you with?\n\n*Note: For full AI capabilities, configure your OpenAI API key.*"
+        return """Halo! Saya adalah asisten AI pengembang fullstack Anda. Saya bisa membantu Anda:
+
+1. **Membuat file** - Menulis kode dan membuat file proyek
+2. **Menjalankan perintah** - Mengeksekusi perintah shell
+3. **Mengelola workspace** - Membaca, mengedit, dan mengorganisir file
+4. **Membangun proyek** - Membantu mengembangkan aplikasi lengkap
+
+Apa yang bisa saya bantu?
+
+*Catatan: Untuk kemampuan AI penuh, konfigurasi API key Groq Anda.*"""
 
 llm_client = LLMClient()
