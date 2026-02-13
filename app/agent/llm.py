@@ -2,7 +2,7 @@ import os
 import json
 import logging
 from typing import AsyncGenerator, Optional
-from openai import AsyncOpenAI
+from groq import Groq
 
 logger = logging.getLogger(__name__)
 
@@ -30,12 +30,12 @@ Always explain what you're doing before and after executing actions."""
 
 class LLMClient:
     def __init__(self):
-        api_key = os.environ.get("OPENAI_API_KEY", "")
-        self.client = AsyncOpenAI(api_key=api_key) if api_key else None
-        self.model = os.environ.get("OPENAI_MODEL", "gpt-4o-mini")
+        api_key = os.environ.get("GROQ_API_KEY", "")
+        self.client = Groq(api_key=api_key) if api_key else None
+        self.model = os.environ.get("GROQ_MODEL", "mixtral-8x7b-32768")
     
     def is_configured(self) -> bool:
-        return self.client is not None and bool(os.environ.get("OPENAI_API_KEY", ""))
+        return self.client is not None and bool(os.environ.get("GROQ_API_KEY", ""))
     
     async def chat(self, messages: list[dict], stream: bool = False) -> str:
         if not self.is_configured():
@@ -43,7 +43,7 @@ class LLMClient:
         
         try:
             full_messages = [{"role": "system", "content": SYSTEM_PROMPT}] + messages
-            response = await self.client.chat.completions.create(
+            response = self.client.chat.completions.create(
                 model=self.model,
                 messages=full_messages,
                 temperature=0.7,
@@ -63,14 +63,14 @@ class LLMClient:
         
         try:
             full_messages = [{"role": "system", "content": SYSTEM_PROMPT}] + messages
-            stream = await self.client.chat.completions.create(
+            stream = self.client.chat.completions.create(
                 model=self.model,
                 messages=full_messages,
                 temperature=0.7,
                 max_tokens=4096,
                 stream=True,
             )
-            async for chunk in stream:
+            for chunk in stream:
                 if chunk.choices[0].delta.content:
                     yield chunk.choices[0].delta.content
         except Exception as e:
